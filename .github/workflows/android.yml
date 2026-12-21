@@ -12,6 +12,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: write
+      actions: read
     steps:
       - name: Repository holen
         uses: actions/checkout@v4
@@ -99,3 +102,11 @@ jobs:
             work/kronland/expo-app/android/app/build/outputs/bundle/release/app-release.aab
             work/kronland/expo-app/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
+
+      - name: APK als direkten Download bereitstellen (immer unter demselben Link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp work/kronland/expo-app/android/app/build/outputs/apk/release/app-release.apk Kronland.apk
+          gh release delete neueste --yes --cleanup-tag -R ${{ github.repository }} || true
+          gh release create neueste Kronland.apk -R ${{ github.repository }} --title "Kronland – neueste Version (Lauf ${{ github.run_number }})" --notes "Zum Testen: Kronland.apk auf dem Handy herunterladen und installieren." --latest
