@@ -1,0 +1,59 @@
+name: Startprobe im Emulator
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - name: Neueste APK holen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ID=$(gh run list -R ${{ github.repository }} -w "Kronland bauen" -s success -L 1 --json databaseId -q '.[0].databaseId')
+          echo "Lauf $ID"
+          mkdir apk && cd apk
+          gh run download $ID -R ${{ github.repository }} -p "Kronland-Version-*"
+          find . -name "*.apk" -exec cp {} ../app.apk \;
+          ls -la ..
+
+      - name: KVM einschalten
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: App im Emulator starten
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r app.apk
+            adb logcat -c
+            adb shell monkey -p at.kornfeld.kronland -c android.intent.category.LAUNCHER 1
+            sleep 40
+            adb exec-out screencap -p > start.png || true
+            adb logcat -d > logcat.txt || true
+            adb shell pidof at.kornfeld.kronland > pid.txt || echo "LAEUFT NICHT" > pid.txt
+            grep -E "FATAL|AndroidRuntime|ReactNativeJS|Error|Exception" logcat.txt | head -200 > fehler.txt || true
+
+      - name: Protokoll bereitstellen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: startprobe
+          path: |
+            start.png
+            logcat.txt
+            fehler.txt
+            pid.txt
+          retention-days: 7
