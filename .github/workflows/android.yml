@@ -1,0 +1,101 @@
+name: Kronland bauen
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'kronland-quellcode.zip'
+      - 'kronland.config.js'
+      - 'config.js'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Repository holen
+        uses: actions/checkout@v4
+
+      - name: Quellcode entpacken
+        run: |
+          mkdir -p work
+          unzip -q kronland-quellcode.zip -d work
+          ls work
+
+      - name: Eigene Einstellungen übernehmen (falls im Repository)
+        run: |
+          if [ -f kronland.config.js ]; then cp kronland.config.js work/kronland/expo-app/kronland.config.js && echo "kronland.config.js übernommen"; fi
+          if [ -f config.js ]; then cp config.js work/kronland/src/config.js && echo "config.js übernommen"; fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Spiel zusammenbauen
+        working-directory: work/kronland
+        run: python3 build.py
+
+      - name: Pakete installieren
+        working-directory: work/kronland/expo-app
+        run: npm ci --no-audit --no-fund
+
+      - name: Signierschlüssel vorbereiten
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KRONLAND_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KRONLAND_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p schluessel
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+            PW="$KEYSTORE_PASSWORD"
+          else
+            echo "Kein Schlüssel hinterlegt – erzeuge einen neuen. Bitte als Secrets speichern (siehe Anleitung)!"
+            PW=$(openssl rand -hex 16)
+            keytool -genkeypair -keystore "$RUNNER_TEMP/upload.jks" -alias kronland -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$PW" -keypass "$PW" -dname "CN=Kronland, O=Kronland, C=AT"
+            base64 -w0 "$RUNNER_TEMP/upload.jks" > schluessel/KRONLAND_KEYSTORE_BASE64.txt
+            echo -n "$PW" > schluessel/KRONLAND_KEYSTORE_PASSWORD.txt
+          fi
+          echo "KRONLAND_UPLOAD_STORE_FILE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+          echo "KRONLAND_UPLOAD_STORE_PASSWORD=$PW" >> "$GITHUB_ENV"
+          echo "KRONLAND_UPLOAD_KEY_PASSWORD=$PW" >> "$GITHUB_ENV"
+          echo "KRONLAND_UPLOAD_KEY_ALIAS=kronland" >> "$GITHUB_ENV"
+
+      - name: Neuen Schlüssel zum Download bereitstellen (nur beim ersten Mal)
+        if: hashFiles('schluessel/KRONLAND_KEYSTORE_BASE64.txt') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: SCHLUESSEL-SICHER-AUFBEWAHREN
+          path: schluessel/
+          retention-days: 7
+
+      - name: Android-Projekt erzeugen
+        working-directory: work/kronland/expo-app
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+          CI: 1
+        run: npx expo prebuild --platform android --no-install
+
+      - name: App bauen (AAB für Google Play + APK zum Testen)
+        working-directory: work/kronland/expo-app/android
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew bundleRelease assembleRelease -PopeniapStore=play --no-daemon
+
+      - name: Ergebnis bereitstellen
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kronland-Version-${{ github.run_number }}
+          path: |
+            work/kronland/expo-app/android/app/build/outputs/bundle/release/app-release.aab
+            work/kronland/expo-app/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
