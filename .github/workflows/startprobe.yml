@@ -45,6 +45,10 @@ jobs:
             adb logcat -d > logcat.txt || true
             adb shell pidof at.kornfeld.kronland > pid.txt || echo "LAEUFT NICHT" > pid.txt
             grep -E "FATAL|AndroidRuntime|ReactNativeJS|Error|Exception" logcat.txt | head -200 > fehler.txt || true
+            echo "=====PID====="; cat pid.txt
+            echo "=====CRASH====="; grep -A60 "FATAL EXCEPTION" logcat.txt | head -120 || true
+            echo "=====RN====="; grep -E "ReactNative|kronland|expo" logcat.txt | grep -iE "error|exception|fatal" | head -60 || true
+            echo "=====ENDE====="
 
       - name: Protokoll bereitstellen
         if: always()
