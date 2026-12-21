@@ -50,6 +50,14 @@ jobs:
             echo "=====RN====="; grep -E "ReactNative|kronland|expo" logcat.txt | grep -iE "error|exception|fatal" | head -60 || true
             echo "=====ENDE====="
 
+      - name: App zum Herunterladen bereitstellen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kronland-App-zum-Installieren
+          path: app.apk
+          retention-days: 30
+
       - name: Protokoll bereitstellen
         if: always()
         uses: actions/upload-artifact@v4
